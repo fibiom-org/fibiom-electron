@@ -9,7 +9,6 @@ import {
   Database,
   FolderKanban,
   Settings,
-  Wallet,
 } from "lucide-react";
 import logoImg from "../../../../../resources/icon.png";
 
@@ -18,7 +17,6 @@ const nav = [
   { label: "Projects", icon: <FolderKanban />, path: "/projects" },
   { label: "Transactions", icon: <ArrowLeftRight />, path: "/transactions" },
   { label: "Models", icon: <Database />, path: "/chats" },
-  { label: "Wallet", icon: <Wallet />, path: "/wallet" },
   { label: "Settings", icon: <Settings />, path: "/settings" },
 ];
 

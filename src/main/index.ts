@@ -11,7 +11,6 @@ import { registerSettingsHandlers } from './settings-handlers'
 import { registerExportHandlers } from './export-handlers'
 import { registerDocumentHandlers } from './document-handlers'
 import { registerProjectHandlers } from './project-handlers'
-import { registerP2PHandlers } from './p2p-handlers'
 
 // resources/ ships via packagerConfig.extraResource (packaged) and sits at the
 // app root in dev. macOS ignores the BrowserWindow icon (uses the bundle icon).
@@ -73,7 +72,6 @@ app.whenReady().then(() => {
   registerExportHandlers()
   registerDocumentHandlers()
   registerProjectHandlers()
-  registerP2PHandlers()
 
   createWindow()
 

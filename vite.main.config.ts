@@ -8,9 +8,6 @@ const external = [
   '@qvac/sdk',
   'better-sqlite3-multiple-ciphers',
   'argon2',
-  'hyperdht',
-  '@hyperswarm/dht-relay',
-  'ws',
   ...builtinModules,
   ...builtinModules.map((m) => `node:${m}`)
 ]

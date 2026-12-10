@@ -10,7 +10,6 @@ import { ProjectPlanPage } from '@renderer/pages/project-plan'
 import { ProjectsPage } from '@renderer/pages/projects'
 import { TransactionsPage } from '@renderer/pages/transactions'
 import { SettingsPage } from '@renderer/pages/settings'
-import { WalletPage } from '@renderer/pages/wallet'
 
 export const router = createHashRouter([
   { path: '/auth', element: <AuthPage /> },
@@ -48,7 +47,6 @@ export const router = createHashRouter([
             element: <ChatsPage />,
             handle: { title: 'AI Chats' }
           },
-          { path: '/wallet', element: <WalletPage />, handle: { title: 'Wallet' } },
           { path: '/settings', element: <SettingsPage />, handle: { title: 'Settings' } }
         ]
       }
