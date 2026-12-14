@@ -1,30 +1,40 @@
-import { ipcMain } from 'electron'
+import { z } from 'zod'
+import { handle } from './ipc'
+import {
+  chatContentSchema,
+  chatRoleSchema,
+  chatTitleSchema,
+  idSchema,
+  titleStatusSchema
+} from '../shared/ipc-schemas'
 import * as chat from './chat'
 
 export const registerChatHandlers = (): void => {
-  ipcMain.handle('chat:list', (_event, projectId?: number) => chat.listChats(projectId))
+  handle('chat:list', z.tuple([idSchema.optional()]), (_e, projectId) => chat.listChats(projectId))
 
-  ipcMain.handle('chat:get', (_event, chatId: number) => chat.getChat(chatId))
+  handle('chat:get', z.tuple([idSchema]), (_e, chatId) => chat.getChat(chatId))
 
-  ipcMain.handle('chat:create', (_event, projectId?: number, title?: string | null) =>
-    chat.createChat(projectId, title)
+  handle(
+    'chat:create',
+    z.tuple([idSchema.optional(), chatTitleSchema.nullish()]),
+    (_e, projectId, title) => chat.createChat(projectId, title)
   )
 
-  ipcMain.handle(
+  handle(
     'chat:appendMessage',
-    (_event, chatId: number, role: chat.ChatMessageRow['role'], content: string) =>
-      chat.appendMessage(chatId, role, content)
+    z.tuple([idSchema, chatRoleSchema, chatContentSchema]),
+    (_e, chatId, role, content) => chat.appendMessage(chatId, role, content)
   )
 
-  ipcMain.handle('chat:delete', (_event, chatId: number) => {
+  handle('chat:delete', z.tuple([idSchema]), (_e, chatId) => {
     chat.deleteChat(chatId)
   })
 
-  ipcMain.handle(
+  handle(
     'chat:updateTitle',
-    (_event, chatId: number, title: string, titleStatus?: chat.ChatRow['title_status']) =>
-      chat.updateChatTitle(chatId, title, titleStatus)
+    z.tuple([idSchema, chatTitleSchema, titleStatusSchema.optional()]),
+    (_e, chatId, title, titleStatus) => chat.updateChatTitle(chatId, title, titleStatus)
   )
 
-  ipcMain.handle('chat:generateTitle', (_event, chatId: number) => chat.generateChatTitle(chatId))
+  handle('chat:generateTitle', z.tuple([idSchema]), (_e, chatId) => chat.generateChatTitle(chatId))
 }

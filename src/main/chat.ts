@@ -236,7 +236,9 @@ export const generateChatTitle = async (chatId: number): Promise<ChatRow> => {
     if (!title) return updateChatTitle(chatId, fallbackTitle(userText, assistantText), 'ready')
     return updateChatTitle(chatId, title, 'ready')
   } catch (err) {
-    console.error('[chat] title generation failed, using fallback', err)
+    console.error(
+      `[chat] title generation failed (${(err as Error)?.name ?? 'error'}), using fallback`
+    )
     return updateChatTitle(chatId, fallbackTitle(userText, assistantText), 'ready')
   }
 }

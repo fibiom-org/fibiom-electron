@@ -3,13 +3,22 @@
 # Collects submission artifacts for the QVAC hackathon:
 #   - hardware.txt : machine / hardware proof (CPU, RAM, GPU, disk, OS)
 #   - env.txt      : toolchain versions + git commit (reproducibility)
-#   - run-<ts>.log : full stdout/stderr of an app run (model load, inference,
-#                    tool calls, RAG retrieval — driven by the console.log lines
+#   - run-<ts>.log : technical events of an app run (model load, inference
+#                    timing, tool names, RAG counts — the tagged console lines
 #                    in src/main/*)
 #
+# PRIVACY: the QVAC native inference addon (@qvac/sdk 0.13.1) prints the FULL
+# prompt — system prompt, financial snapshot, retrieved document text and the
+# user's question — to stdout as `add_text: …`, and the SDK spawns its worker
+# with inherited stdio, so this cannot be switched off from the app (verified:
+# `verbosity: 0` does not suppress it). By default this script therefore keeps
+# ONLY lines that start with a known technical tag and drops everything else.
+#
 # Usage:
-#   bash scripts/collect-artifacts.sh          # capture hardware + env, then run `yarn dev` and log it
-#   bash scripts/collect-artifacts.sh --info   # capture hardware + env only (no app run)
+#   bash scripts/collect-artifacts.sh          # hardware + env, then run `yarn dev`, filtered log
+#   bash scripts/collect-artifacts.sh --info   # hardware + env only (no app run)
+#   bash scripts/collect-artifacts.sh --raw    # UNFILTERED log — contains prompts and financial
+#                                              # data; never commit or share it
 #
 # Stop the app run with Ctrl-C; the log is flushed on exit.
 
@@ -68,13 +77,26 @@ if [ "${1:-}" = "--info" ]; then
   exit 0
 fi
 
+RAW=0
+if [ "${1:-}" = "--raw" ]; then
+  RAW=1
+  echo "!!  --raw: the log WILL contain full prompts, document text and financial data."
+  echo "!!  Keep it local. Do not commit or share it."
+fi
+
+# Technical tags emitted by src/main/* plus the SDK's own lifecycle lines.
+ALLOW='^\[(llm|rag|auth|ipc|documents|speech|vision|embeddings|chat|sdk:client|sdk:server)\]'
+keep() {
+  if [ "$RAW" = 1 ]; then cat; else grep --line-buffered -E "$ALLOW"; fi
+}
+
 LOG="$OUT/run-$TS.log"
 echo "==> Running 'yarn dev' — output tee'd to artifacts/run-$TS.log"
 echo "    Use the app (unlock, send a chat message, scan a receipt), then Ctrl-C to stop."
 echo "----------------------------------------------------------------------"
 
 # Line-buffered tee so logs are flushed live; timestamps prepended per line.
-( cd "$ROOT" && yarn dev 2>&1 ) | while IFS= read -r line; do
+( cd "$ROOT" && yarn dev 2>&1 ) | keep | while IFS= read -r line; do
   printf '%s %s\n' "$(date -u +%H:%M:%S)" "$line"
 done | tee "$LOG"
 

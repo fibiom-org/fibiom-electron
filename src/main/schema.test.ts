@@ -19,7 +19,7 @@ const migrated = (): Database.Database => {
 describe('schema migrations', () => {
   it('migrates an empty DB to the latest version with every table', () => {
     const db = migrated()
-    expect(db.pragma('user_version', { simple: true })).toBe(6)
+    expect(db.pragma('user_version', { simple: true })).toBe(8)
     expect(tables(db)).toEqual(
       expect.arrayContaining([
         'users',
@@ -48,7 +48,7 @@ describe('schema migrations', () => {
     const db = migrated()
     const before = tables(db)
     runMigrations(db)
-    expect(db.pragma('user_version', { simple: true })).toBe(6)
+    expect(db.pragma('user_version', { simple: true })).toBe(8)
     expect(tables(db)).toEqual(before)
   })
 

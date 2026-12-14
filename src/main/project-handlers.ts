@@ -1,55 +1,59 @@
-import { ipcMain } from 'electron'
-import type {
-  CreateProjectInput,
-  DeleteEmployeeInput,
-  DeletePaymentInput,
-  EmployeeInput,
-  PaymentInput,
-  PlanPeriod,
-  PlanTargetInput,
-  UpdateEmployeeInput,
-  UpdatePaymentInput
-} from './finance-types'
+import { z } from 'zod'
+import { handle, noArgs } from './ipc'
+import {
+  createProjectSchema,
+  deleteReasonSchema,
+  employeeInputSchema,
+  paymentInputSchema,
+  planPeriodSchema,
+  planTargetInputsSchema,
+  projectIdSchema,
+  updateEmployeeInputSchema,
+  updatePaymentInputSchema,
+  uuidSchema
+} from '../shared/ipc-schemas'
 import * as projects from './projects'
 
 export const registerProjectHandlers = (): void => {
-  ipcMain.handle('projects:hydrate', () => projects.hydrate())
+  handle('projects:hydrate', noArgs, () => projects.hydrate())
 
-  ipcMain.handle('projects:create', (_event, input: CreateProjectInput) =>
+  handle('projects:create', z.tuple([createProjectSchema]), (_e, input) =>
     projects.createProject(input)
   )
 
-  ipcMain.handle('projects:addPayment', (_event, projectId: string, input: PaymentInput) =>
-    projects.addPayment(projectId, input)
+  handle('projects:addPayment', z.tuple([projectIdSchema, paymentInputSchema]), (_e, pid, input) =>
+    projects.addPayment(String(pid), input)
   )
 
-  ipcMain.handle('projects:updatePayment', (_event, paymentId: string, input: UpdatePaymentInput) =>
-    projects.updatePayment(paymentId, input)
+  handle(
+    'projects:updatePayment',
+    z.tuple([uuidSchema, updatePaymentInputSchema]),
+    (_e, id, input) => projects.updatePayment(id, input)
   )
 
-  ipcMain.handle('projects:deletePayment', (_event, paymentId: string, input: DeletePaymentInput) =>
-    projects.deletePayment(paymentId, input)
+  handle('projects:deletePayment', z.tuple([uuidSchema, deleteReasonSchema]), (_e, id, input) =>
+    projects.deletePayment(id, input)
   )
 
-  ipcMain.handle('projects:addEmployee', (_event, projectId: string, input: EmployeeInput) =>
-    projects.addEmployee(projectId, input)
+  handle(
+    'projects:addEmployee',
+    z.tuple([projectIdSchema, employeeInputSchema]),
+    (_e, pid, input) => projects.addEmployee(String(pid), input)
   )
 
-  ipcMain.handle(
+  handle(
     'projects:updateEmployee',
-    (_event, employeeId: string, input: UpdateEmployeeInput) =>
-      projects.updateEmployee(employeeId, input)
+    z.tuple([uuidSchema, updateEmployeeInputSchema]),
+    (_e, id, input) => projects.updateEmployee(id, input)
   )
 
-  ipcMain.handle(
-    'projects:deleteEmployee',
-    (_event, employeeId: string, input: DeleteEmployeeInput) =>
-      projects.deleteEmployee(employeeId, input)
+  handle('projects:deleteEmployee', z.tuple([uuidSchema, deleteReasonSchema]), (_e, id, input) =>
+    projects.deleteEmployee(id, input)
   )
 
-  ipcMain.handle(
+  handle(
     'projects:savePlanTargets',
-    (_event, projectId: string, period: PlanPeriod, inputs: PlanTargetInput[]) =>
-      projects.savePlanTargets(projectId, period, inputs)
+    z.tuple([projectIdSchema, planPeriodSchema, planTargetInputsSchema]),
+    (_e, pid, period, inputs) => projects.savePlanTargets(String(pid), period, inputs)
   )
 }

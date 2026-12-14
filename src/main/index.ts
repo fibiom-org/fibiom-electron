@@ -1,7 +1,8 @@
-import { app, shell, BrowserWindow, ipcMain, session } from 'electron'
+import { app, shell, BrowserWindow, session } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
-import * as secureStore from './secure-store'
+import { isTrustedRendererUrl } from './ipc'
+import { registerAuthHandlers } from './auth-handlers'
 import { registerVisionHandlers } from './vision'
 import { registerSpeechHandlers } from './speech'
 import { registerChatHandlers } from './chat-handlers'
@@ -11,12 +12,23 @@ import { registerSettingsHandlers } from './settings-handlers'
 import { registerExportHandlers } from './export-handlers'
 import { registerDocumentHandlers } from './document-handlers'
 import { registerProjectHandlers } from './project-handlers'
+import { registerTransactionHandlers } from './transaction-handlers'
 
 // resources/ ships via packagerConfig.extraResource (packaged) and sits at the
 // app root in dev. macOS ignores the BrowserWindow icon (uses the bundle icon).
 const iconPath = app.isPackaged
   ? join(process.resourcesPath, 'resources', 'icon.png')
   : join(app.getAppPath(), 'resources', 'icon.png')
+
+/** Only plain web links leave the app, and only via the user's browser. */
+const isExternalWebUrl = (url: string): boolean => {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'https:' || protocol === 'http:'
+  } catch {
+    return false
+  }
+}
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -27,7 +39,12 @@ function createWindow(): void {
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
-      sandbox: false,
+      // The preload only uses contextBridge + ipcRenderer, so it runs sandboxed.
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      webviewTag: false,
       autoplayPolicy: 'no-user-gesture-required'
     }
   })
@@ -37,9 +54,19 @@ function createWindow(): void {
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    if (isExternalWebUrl(details.url)) shell.openExternal(details.url)
     return { action: 'deny' }
   })
+
+  // The window only ever shows the bundled renderer. Any navigation away from
+  // it (a link, a redirect, injected script) is blocked.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url !== mainWindow.webContents.getURL()) {
+      event.preventDefault()
+      if (isExternalWebUrl(url)) shell.openExternal(url)
+    }
+  })
+  mainWindow.webContents.on('will-attach-webview', (event) => event.preventDefault())
 
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL)
@@ -55,14 +82,17 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  ipcMain.on('ping', () => console.log('pong'))
-
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(permission === 'media')
+  // Microphone (voice input) only, and only for the app's own document.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    callback(permission === 'media' && isTrustedRendererUrl(details.requestingUrl))
   })
+  // Checks only carry an origin ("file://" when packaged), so judge the frame's document instead.
+  session.defaultSession.setPermissionCheckHandler(
+    (wc, permission) => permission === 'media' && !!wc && isTrustedRendererUrl(wc.getURL())
+  )
 
   registerAuthHandlers()
-  registerDbHandlers()
+  registerTransactionHandlers()
   registerVisionHandlers()
   registerSpeechHandlers()
   registerChatHandlers()
@@ -85,21 +115,3 @@ app.on('window-all-closed', () => {
     app.quit()
   }
 })
-
-function registerAuthHandlers(): void {
-  ipcMain.handle('auth:status', () => secureStore.status())
-  ipcMain.handle('auth:setup', (_event, masterKey: string) => secureStore.setup(masterKey))
-  ipcMain.handle('auth:unlock', (_event, masterKey: string) => secureStore.unlock(masterKey))
-  ipcMain.handle('auth:lock', () => secureStore.lock())
-  ipcMain.handle('auth:reset', () => secureStore.reset())
-}
-
-function registerDbHandlers(): void {
-  ipcMain.handle('db:status', () => secureStore.status())
-  ipcMain.handle('db:query', (_event, sql: string, params?: unknown[]) =>
-    secureStore.query(sql, params)
-  )
-  ipcMain.handle('db:exec', (_event, sql: string, params?: unknown[]) =>
-    secureStore.exec(sql, params)
-  )
-}

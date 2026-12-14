@@ -93,7 +93,10 @@ export const saveProjectPlanTargets = async (
   period: PlanPeriod,
   inputs: PlanTargetInput[]
 ): Promise<void> => {
-  const normalized = normalizePlanPeriod(period)
+  // Explicit fields only: the period from usePlanPeriod() also carries setter
+  // functions, which cannot cross IPC.
+  const { granularity, month, year } = normalizePlanPeriod(period)
+  const normalized: PlanPeriod = { granularity, month, year }
   const key = planPeriodStorageKey(normalized)
   const saved = await window.projectsAPI.savePlanTargets(projectId, normalized, inputs)
 

@@ -1,14 +1,23 @@
-import { ipcMain } from 'electron'
-import { addDocument, deleteDocument, listDocuments } from './documents'
+import { z } from 'zod'
+import { handle } from './ipc'
+import { MAX_PDF_BYTES, bytesSchema, filenameSchema, idSchema } from '../shared/ipc-schemas'
+import { addPdfDocument, deleteDocument, listDocuments } from './documents'
 
 export const registerDocumentHandlers = (): void => {
-  ipcMain.handle('documents:list', (_event, projectId?: number) => listDocuments(projectId))
-
-  ipcMain.handle('documents:add', (_event, filename: string, text: string, projectId?: number) =>
-    addDocument(filename, text, projectId)
+  handle('documents:list', z.tuple([idSchema.optional()]), (_e, projectId) =>
+    listDocuments(projectId)
   )
 
-  ipcMain.handle('documents:delete', (_event, documentId: number, projectId?: number) =>
-    deleteDocument(documentId, projectId)
+  // The renderer hands over raw bytes; parsing happens in an isolated utility process.
+  handle(
+    'documents:addPdf',
+    z.tuple([filenameSchema, bytesSchema(MAX_PDF_BYTES), idSchema.optional()]),
+    (_e, filename, bytes, projectId) => addPdfDocument(filename, bytes, projectId)
+  )
+
+  handle(
+    'documents:delete',
+    z.tuple([idSchema, idSchema.optional()]),
+    (_e, documentId, projectId) => deleteDocument(documentId, projectId)
   )
 }

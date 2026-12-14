@@ -1,4 +1,10 @@
-import { ipcMain } from "electron";
+import { z } from "zod";
+import { handle, noArgs } from "./ipc";
+import {
+  MAX_AUDIO_BYTES,
+  bytesSchema,
+  speakTextSchema,
+} from "../shared/ipc-schemas";
 import {
   loadModel,
   unloadModel,
@@ -109,7 +115,7 @@ const toWav = (samples: number[], sampleRate: number): Uint8Array => {
 };
 
 export function registerSpeechHandlers(): void {
-  ipcMain.handle("speech:transcribe", async (event, pcm: Uint8Array) => {
+  handle("speech:transcribe", z.tuple([bytesSchema(MAX_AUDIO_BYTES)]), async (event, pcm) => {
     const id = await loadWhisper((pct) =>
       event.sender.send("speech:progress", pct),
     );
@@ -118,11 +124,12 @@ export function registerSpeechHandlers(): void {
       audioChunk: Buffer.from(pcm),
     });
     const cleaned = text.trim();
-    console.log(`[speech] transcribed ${pcm.byteLength} bytes → "${cleaned}"`);
+    // Never log the transcript itself: it is the user's spoken query.
+    console.log(`[speech] transcribed ${pcm.byteLength} bytes → ${cleaned.length} chars`);
     return cleaned;
   });
 
-  ipcMain.handle("speech:speak", async (event, text: string) => {
+  handle("speech:speak", z.tuple([speakTextSchema]), async (event, text) => {
     const trimmed = text.trim();
     if (!trimmed) return new Uint8Array();
     const id = await loadTts((pct) =>
@@ -141,7 +148,7 @@ export function registerSpeechHandlers(): void {
     return toWav(samples, TTS_SAMPLE_RATE);
   });
 
-  ipcMain.handle("speech:unload", async () => {
+  handle("speech:unload", noArgs, async () => {
     await Promise.all([
       whisperId
         ? unloadModel({ modelId: whisperId, clearStorage: false })

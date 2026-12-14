@@ -4,8 +4,10 @@
     "vite.main.config.ts",
     "vite.preload.config.ts",
     "vite.renderer.config.ts",
+    "vite.pdf-worker.config.ts",
     "src/main/**/*",
     "src/preload/**/*",
+    "src/shared/**/*",
     "scripts/**/*"
   ],
   "compilerOptions": {

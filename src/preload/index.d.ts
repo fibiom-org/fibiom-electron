@@ -1,4 +1,4 @@
-import { ElectronAPI } from '@electron-toolkit/preload'
+import type { TransactionInputDto, TransactionListFilterDto } from '../shared/ipc-schemas'
 
 interface AuthStatus {
   initialized: boolean
@@ -8,15 +8,25 @@ interface AuthStatus {
 interface AuthAPI {
   status: () => Promise<AuthStatus>
   setup: (masterKey: string) => Promise<void>
-  unlock: (masterKey: string) => Promise<boolean>
+  unlock: (masterKey: string) => Promise<UnlockResult>
   lock: () => Promise<void>
-  reset: () => Promise<void>
+  reset: () => Promise<{ reset: boolean; ragCleanupFailed?: boolean }>
 }
 
-interface DbAPI {
-  status: () => Promise<AuthStatus>
-  query: <T = unknown>(sql: string, params?: unknown[]) => Promise<T[]>
-  exec: (sql: string, params?: unknown[]) => Promise<void>
+interface TransactionListRow {
+  id: number
+  projectId: number
+  amount: number
+  type: 'income' | 'expense' | 'transfer'
+  date: string
+  description: string | null
+  categoryName: string | null
+}
+
+interface TransactionsAPI {
+  list: (filter?: TransactionListFilterDto) => Promise<TransactionListRow[]>
+  create: (input: TransactionInputDto) => Promise<{ id: number }>
+  update: (id: number, input: TransactionInputDto) => Promise<void>
 }
 
 interface VisionParseResult {
@@ -81,7 +91,7 @@ interface ChatAPI {
   create: (projectId?: number, title?: string | null) => Promise<ChatRow>
   appendMessage: (
     chatId: number,
-    role: ChatMessageRow['role'],
+    role: 'user' | 'assistant',
     content: string
   ) => Promise<ChatMessageRow>
   delete: (chatId: number) => Promise<void>
@@ -136,7 +146,7 @@ interface DocumentRow {
 
 interface DocumentsAPI {
   list: (projectId?: number) => Promise<DocumentRow[]>
-  add: (filename: string, text: string, projectId?: number) => Promise<DocumentRow>
+  addPdf: (filename: string, bytes: Uint8Array, projectId?: number) => Promise<DocumentRow>
   delete: (documentId: number, projectId?: number) => Promise<void>
 }
 
@@ -264,17 +274,22 @@ interface ProjectsAPI {
   ) => Promise<PlanTargetEntity[]>
 }
 
-interface ClipboardAPI {
-  writeText: (text: string) => void
-}
-
 declare global {
+  type UnlockFailureReason =
+    | 'INVALID_KEY'
+    | 'INVALID_KEY_OR_CORRUPTED'
+    | 'DATABASE_CORRUPTED'
+    | 'DATABASE_MISSING'
+    | 'NOT_INITIALIZED'
+    | 'METADATA_CORRUPTED'
+    | 'IO_ERROR'
+    | 'INTERNAL_ERROR'
+
+  type UnlockResult = { success: true } | { success: false; reason: UnlockFailureReason }
+
   interface Window {
-    electron: ElectronAPI
-    api: unknown
-    clipboardAPI: ClipboardAPI
     authAPI: AuthAPI
-    dbAPI: DbAPI
+    transactionsAPI: TransactionsAPI
     visionAPI: VisionAPI
     speechAPI: SpeechAPI
     llmAPI: LlmAPI

@@ -8,9 +8,10 @@ interface AuthState {
 interface AuthContextValue extends AuthState {
   loading: boolean
   setup: (masterKey: string) => Promise<void>
-  unlock: (masterKey: string) => Promise<boolean>
+  unlock: (masterKey: string) => Promise<UnlockResult>
   lock: () => Promise<void>
-  reset: () => Promise<void>
+  /** Resolves to false if the user cancelled the native confirmation. */
+  reset: () => Promise<boolean>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -37,17 +38,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setState({ initialized: true, unlocked: true })
     },
     unlock: async (masterKey) => {
-      const ok = await window.authAPI.unlock(masterKey)
-      if (ok) setState({ initialized: true, unlocked: true })
-      return ok
+      const result = await window.authAPI.unlock(masterKey)
+      if (result.success) setState({ initialized: true, unlocked: true })
+      return result
     },
     lock: async () => {
       await window.authAPI.lock()
       setState((s) => ({ ...s, unlocked: false }))
     },
     reset: async () => {
-      await window.authAPI.reset()
-      setState({ initialized: false, unlocked: false })
+      const { reset } = await window.authAPI.reset()
+      if (reset) setState({ initialized: false, unlocked: false })
+      return reset
     }
   }
 

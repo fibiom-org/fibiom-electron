@@ -1,44 +1,56 @@
 import { join } from 'path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs'
-import { randomBytes } from 'crypto'
-import Database from 'better-sqlite3-multiple-ciphers'
-import * as argon2 from 'argon2'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'fs'
+import type Database from 'better-sqlite3-multiple-ciphers'
 import { app } from 'electron'
 import { runMigrations } from './schema'
 import { devDbBaseDir, devDbFilePath, devDbMetaFilePath } from './db-path'
 import { seedDemoDataWithConnection } from './seed-demo'
+import {
+  type AuthMeta,
+  META_FORMAT_VERSION,
+  MetaFormatError,
+  computeKeyCheck,
+  deriveKey,
+  hasPlausibleSize,
+  keyCheckMatches,
+  newMeta,
+  newSalt,
+  openEncrypted,
+  parseMeta,
+  writeFileAtomic
+} from './db-crypto'
 
 /**
  * Master-key secured SQLite store.
  *
- * The database file is encrypted at rest (SQLCipher, via
- * better-sqlite3-multiple-ciphers). The raw 256-bit encryption key is derived
- * from the user's master key with Argon2id + a per-database salt. Nothing but
- * the salt is stored in the clear, so the data is unreadable without the master
- * key — there is no recovery path, which is why the user must save it elsewhere.
+ * The database file is encrypted at rest with ChaCha20-Poly1305 (SQLite3
+ * Multiple Ciphers "chacha20"/sqleet scheme, see db-crypto.ts). The raw 256-bit
+ * key is derived from the user's master key with Argon2id + a per-database
+ * salt. auth.json stores the salt, the KDF parameters and an HMAC key check —
+ * never the key or a password hash — so the data is unreadable without the
+ * master key and there is no recovery path.
  *
  * Lifecycle: `setup` (first run) → `unlock` (subsequent runs) → `lock` /
  * `reset`. The connection is held in-process; the master key never leaves it.
  */
-
-interface Meta {
-  salt: string
-  kdf: 'argon2id'
-  createdAt: string
-}
 
 export interface AuthStatus {
   initialized: boolean
   unlocked: boolean
 }
 
-const ARGON2_OPTS = {
-  type: argon2.argon2id,
-  hashLength: 32,
-  memoryCost: 19456, // 19 MiB
-  timeCost: 2,
-  parallelism: 1
-} as const
+export type UnlockFailureReason =
+  | 'INVALID_KEY'
+  /** Legacy auth.json without a key check: a wrong key and a damaged first page look identical. */
+  | 'INVALID_KEY_OR_CORRUPTED'
+  | 'DATABASE_CORRUPTED'
+  | 'DATABASE_MISSING'
+  | 'NOT_INITIALIZED'
+  | 'METADATA_CORRUPTED'
+  | 'IO_ERROR'
+  | 'INTERNAL_ERROR'
+
+export type UnlockResult = { success: true } | { success: false; reason: UnlockFailureReason }
 
 let db: Database.Database | null = null
 
@@ -56,38 +68,56 @@ function metaFile(): string {
   return app.isPackaged ? join(baseDir(), 'auth.json') : devDbMetaFilePath()
 }
 
-function readMeta(): Meta | null {
+type MetaRead = { ok: true; meta: AuthMeta } | { ok: false; reason: 'MISSING' | 'CORRUPTED' | 'IO' }
+
+function readMeta(): MetaRead {
+  let text: string
   try {
-    return JSON.parse(readFileSync(metaFile(), 'utf8')) as Meta
-  } catch {
-    return null
+    text = readFileSync(metaFile(), 'utf8')
+  } catch (err) {
+    return {
+      ok: false,
+      reason: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'MISSING' : 'IO'
+    }
+  }
+  try {
+    return { ok: true, meta: parseMeta(JSON.parse(text)) }
+  } catch (err) {
+    if (err instanceof SyntaxError || err instanceof MetaFormatError) {
+      return { ok: false, reason: 'CORRUPTED' }
+    }
+    throw err
   }
 }
 
 function isInitialized(): boolean {
-  return existsSync(dbFile()) && readMeta() !== null
+  // Either file present = initialized. A lone database (auth.json lost) or a
+  // lone auth.json (database moved/being restored) must lead to unlock, which
+  // reports METADATA_CORRUPTED / DATABASE_MISSING — never to setup, which would
+  // overwrite the salt needed to open a restored backup.
+  return existsSync(dbFile()) || existsSync(metaFile())
 }
 
-async function deriveKey(masterKey: string, salt: Buffer): Promise<string> {
-  const raw = await argon2.hash(masterKey, { ...ARGON2_OPTS, salt, raw: true })
-  return raw.toString('hex')
+function ensureUser(conn: Database.Database): void {
+  // projects.user_id is a NOT NULL foreign key, so one user row must exist. It
+  // carries no credential: the key is verified by decrypting the database.
+  const { n } = conn.prepare('SELECT count(*) AS n FROM users').get() as { n: number }
+  if (n === 0) conn.prepare("INSERT INTO users (master_password_hash) VALUES ('')").run()
 }
 
-function keyedConnection(hexKey: string): Database.Database {
-  const conn = new Database(dbFile())
-  conn.pragma(`key="x'${hexKey}'"`)
-  conn.pragma('foreign_keys = ON')
-  conn.prepare('SELECT count(*) FROM sqlite_master').get()
-  return conn
+const sqliteCode = (err: unknown): string => {
+  const e = err as { code?: unknown }
+  return typeof e?.code === 'string' ? e.code : ''
 }
 
-async function ensureUser(conn: Database.Database, masterKey: string): Promise<void> {
-  const { n } = conn.prepare('SELECT count(*) AS n FROM users').get() as {
-    n: number
-  }
-  if (n > 0) return
-  const hash = await argon2.hash(masterKey, ARGON2_OPTS)
-  conn.prepare('INSERT INTO users (master_password_hash) VALUES (?)').run(hash)
+const isIoCode = (code: string): boolean =>
+  /^SQLITE_(CANTOPEN|IOERR|PERM|READONLY|FULL|BUSY|LOCKED)/.test(code) ||
+  ['EACCES', 'EPERM', 'EIO', 'ENOSPC', 'EBUSY'].includes(code)
+
+const fail = (reason: UnlockFailureReason, err?: unknown): UnlockResult => {
+  // Technical detail only — never the key or database contents.
+  console.error(`[auth] unlock failed: ${reason}${err ? ` (${sqliteCode(err) || 'no code'})` : ''}`)
+  return { success: false, reason }
 }
 
 export const connection = (): Database.Database => requireDb()
@@ -103,46 +133,107 @@ export function status(): AuthStatus {
 
 export async function setup(masterKey: string): Promise<void> {
   if (!masterKey) throw new Error('Master key is required')
+  // Never overwrite an existing database or its salt (see isInitialized).
   if (isInitialized()) throw new Error('A master key is already set — reset first')
 
   mkdirSync(baseDir(), { recursive: true })
-  const salt = randomBytes(16)
-  const hexKey = await deriveKey(masterKey, salt)
+  const salt = newSalt()
+  const meta = newMeta(salt)
+  const key = await deriveKey(masterKey, meta)
+  meta.keyCheck = computeKeyCheck(key)
 
-  const conn = keyedConnection(hexKey)
-  runMigrations(conn)
-  await ensureUser(conn, masterKey)
-  seedDemoDataWithConnection(conn)
-
-  const meta: Meta = {
-    salt: salt.toString('hex'),
-    kdf: 'argon2id',
-    createdAt: new Date().toISOString()
+  // Metadata first: a database without its salt could never be opened again.
+  writeFileAtomic(metaFile(), JSON.stringify(meta, null, 2))
+  let conn: Database.Database | null = null
+  try {
+    conn = openEncrypted(dbFile(), key, { create: true })
+    runMigrations(conn)
+    ensureUser(conn)
+    // Demo data is created exactly once, on first run — never on unlock.
+    seedDemoDataWithConnection(conn)
+  } catch (err) {
+    conn?.close()
+    for (const f of [dbFile(), `${dbFile()}-wal`, `${dbFile()}-shm`, metaFile()]) {
+      rmSync(f, { force: true })
+    }
+    throw err
   }
-  writeFileSync(metaFile(), JSON.stringify(meta, null, 2))
-
   db = conn
 }
 
-export async function unlock(masterKey: string): Promise<boolean> {
-  if (!masterKey) return false
-  const meta = readMeta()
-  if (!meta || !existsSync(dbFile()))
-    throw new Error('No database to unlock — set a master key first')
+export async function unlock(masterKey: string): Promise<UnlockResult> {
+  if (!masterKey) return { success: false, reason: 'INVALID_KEY' }
 
-  const hexKey = await deriveKey(masterKey, Buffer.from(meta.salt, 'hex'))
+  const read = readMeta()
+  if (!read.ok) {
+    if (read.reason === 'MISSING') {
+      return fail(existsSync(dbFile()) ? 'METADATA_CORRUPTED' : 'NOT_INITIALIZED')
+    }
+    return fail(read.reason === 'IO' ? 'IO_ERROR' : 'METADATA_CORRUPTED')
+  }
+  const { meta } = read
+  if (!existsSync(dbFile())) return fail('DATABASE_MISSING')
+
+  let key: Buffer
+  try {
+    key = await deriveKey(masterKey, meta)
+  } catch (err) {
+    return fail('INTERNAL_ERROR', err)
+  }
+
+  const verified = meta.keyCheck !== undefined
+  if (verified && !keyCheckMatches(key, meta.keyCheck!)) return fail('INVALID_KEY')
+  if (!hasPlausibleSize(dbFile())) return fail('DATABASE_CORRUPTED')
+
+  lock()
   let conn: Database.Database
   try {
-    conn = keyedConnection(hexKey)
-  } catch {
-    db = null
-    return false
+    conn = openEncrypted(dbFile(), key, { create: false })
+  } catch (err) {
+    const code = sqliteCode(err)
+    if (code === 'SQLITE_NOTADB') {
+      return fail(verified ? 'DATABASE_CORRUPTED' : 'INVALID_KEY_OR_CORRUPTED', err)
+    }
+    if (code.startsWith('SQLITE_CORRUPT')) return fail('DATABASE_CORRUPTED', err)
+    if (isIoCode(code)) return fail('IO_ERROR', err)
+    return fail('INTERNAL_ERROR', err)
   }
-  runMigrations(conn)
-  await ensureUser(conn, masterKey)
-  seedDemoDataWithConnection(conn)
+
+  try {
+    const check = conn.pragma('quick_check', { simple: true })
+    if (check !== 'ok') {
+      conn.close()
+      return fail('DATABASE_CORRUPTED')
+    }
+    runMigrations(conn)
+    ensureUser(conn)
+  } catch (err) {
+    conn.close()
+    const code = sqliteCode(err)
+    if (code.startsWith('SQLITE_CORRUPT') || code === 'SQLITE_NOTADB') {
+      return fail('DATABASE_CORRUPTED', err)
+    }
+    return fail(isIoCode(code) ? 'IO_ERROR' : 'INTERNAL_ERROR', err)
+  }
+
+  if (!verified) {
+    // Upgrade legacy (v1) metadata: same salt and KDF params (so the same key),
+    // plus the key check that makes future failures distinguishable.
+    try {
+      const upgraded: AuthMeta = {
+        ...meta,
+        formatVersion: META_FORMAT_VERSION,
+        keyCheck: computeKeyCheck(key)
+      }
+      writeFileAtomic(metaFile(), JSON.stringify(upgraded, null, 2))
+    } catch (err) {
+      // Non-fatal: the database is open and intact; the upgrade retries next unlock.
+      console.error(`[auth] could not upgrade auth metadata (${sqliteCode(err) || 'no code'})`)
+    }
+  }
+
   db = conn
-  return true
+  return { success: true }
 }
 
 export function lock(): void {
@@ -162,6 +253,8 @@ function requireDb(): Database.Database {
   return db
 }
 
+// Main-process-only helpers. They are NOT reachable from the renderer: there is
+// no IPC channel that forwards SQL.
 export function query<T = unknown>(sql: string, params: unknown[] = []): T[] {
   return requireDb()
     .prepare(sql)

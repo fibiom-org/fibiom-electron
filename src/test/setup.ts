@@ -7,10 +7,18 @@ import { vi } from 'vitest'
 // auth.json live there — never in the developer's real `db/` folder.
 const TEST_DIR = mkdtempSync(join(tmpdir(), 'fibiom-test-'))
 
+// Globals that @electron-forge/plugin-vite injects at build time. Tests run as
+// the packaged build would: no dev server, renderer loaded from index.html.
+Object.assign(globalThis, {
+  MAIN_WINDOW_VITE_DEV_SERVER_URL: undefined,
+  MAIN_WINDOW_VITE_NAME: 'main_window'
+})
+
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => TEST_DIR },
   ipcMain: { handle: vi.fn() },
-  dialog: { showSaveDialog: vi.fn() },
+  dialog: { showSaveDialog: vi.fn(), showMessageBox: vi.fn() },
+  utilityProcess: { fork: vi.fn() },
   BrowserWindow: { fromWebContents: vi.fn() }
 }))
 
@@ -30,6 +38,10 @@ vi.mock('@qvac/sdk', () => ({
   ragSaveEmbeddings: vi.fn(),
   ragSearch: vi.fn(),
   ragDeleteEmbeddings: vi.fn(),
+  ragListWorkspaces: vi.fn(async () => []),
+  ragCloseWorkspace: vi.fn(),
+  ragDeleteWorkspace: vi.fn(),
+  ContextOverflowError: class ContextOverflowError extends Error {},
   transcribe: vi.fn(),
   textToSpeech: vi.fn(),
   QWEN3VL_2B_MULTIMODAL_Q4_K: { name: 'qwen-main', expectedSize: 1000 },

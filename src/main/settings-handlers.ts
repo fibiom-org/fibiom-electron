@@ -1,8 +1,14 @@
-import { ipcMain } from 'electron'
+import { z } from 'zod'
+import { handle } from './ipc'
+import { settingKeySchema, settingValueSchema } from '../shared/ipc-schemas'
 import { getSetting, setSetting } from './settings'
 
+// Only renderer preferences are reachable here. Main-owned settings (e.g. the
+// active model) change through their own validated channels.
 export const registerSettingsHandlers = (): void => {
-  ipcMain.handle('settings:get', (_event, key: string) => getSetting(key))
+  handle('settings:get', z.tuple([settingKeySchema]), (_e, key) => getSetting(key))
 
-  ipcMain.handle('settings:set', (_event, key: string, value: string) => setSetting(key, value))
+  handle('settings:set', z.tuple([settingKeySchema, settingValueSchema]), (_e, key, value) =>
+    setSetting(key, value)
+  )
 }

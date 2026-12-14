@@ -287,6 +287,24 @@ const V6 = `
   CREATE INDEX IF NOT EXISTS idx_plan_targets_project ON plan_targets(project_id);
 `
 
+// The users row only exists to satisfy projects.user_id. Its Argon2id hash of the
+// master key was redundant (the key is proven by decrypting the database) and is
+// cleared. Idempotent; the row and every FK that points at it are kept.
+const V7 = `UPDATE users SET master_password_hash = '' WHERE master_password_hash <> '';`
+
+// Plaintext of everything embedded into the QVAC vector store. The vector store
+// (HyperDB, ~/.qvac/rag-hyperdb, NOT encrypted) receives only vectors and an
+// opaque reference; the readable text stays inside this encrypted database.
+const V8 = `
+  CREATE TABLE IF NOT EXISTS rag_texts (
+    project_id   INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    doc_id       TEXT NOT NULL,
+    content      TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    PRIMARY KEY (project_id, doc_id)
+  );
+`
+
 const migrations: ((db: Database.Database) => void)[] = [
   (db) => db.exec(V1),
   (db) => {
@@ -296,7 +314,9 @@ const migrations: ((db: Database.Database) => void)[] = [
   (db) => db.exec(V3),
   (db) => db.exec(V4),
   (db) => db.exec(V5),
-  (db) => db.exec(V6)
+  (db) => db.exec(V6),
+  (db) => db.exec(V7),
+  (db) => db.exec(V8)
 ]
 
 export const runMigrations = (db: Database.Database): void => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { extractPdfText, isPdf } from '@renderer/lib/pdf'
+import { isPdf } from '@renderer/lib/pdf'
 
 export type DocumentEntry = Awaited<ReturnType<Window['documentsAPI']['list']>>[number]
 
@@ -45,12 +45,9 @@ export const useDocuments = (): UseDocuments => {
       }
       setUploading(true)
       try {
-        const text = await extractPdfText(file)
-        if (!text.trim()) {
-          setError('No selectable text found — is this a scanned PDF?')
-          return
-        }
-        await window.documentsAPI.add(file.name, text)
+        // Parsed in an isolated utility process in main, never in this renderer.
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        await window.documentsAPI.addPdf(file.name, bytes)
         await refresh()
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not add the document')

@@ -1,0 +1,64 @@
+{
+  "model": "smolvlm2-500m",
+  "device": {
+    "platform": "darwin",
+    "release": "25.6.0",
+    "arch": "arm64",
+    "cpu": "Apple M5",
+    "cores": 10,
+    "totalRamGb": 32
+  },
+  "ctxSize": 4096,
+  "loadMs": 1422,
+  "generation": [
+    {
+      "wallTtftMs": 308,
+      "sdkStats": {
+        "timeToFirstToken": 248.803,
+        "tokensPerSecond": 203.8085182138516,
+        "cacheTokens": 0,
+        "promptTokens": 31,
+        "generatedTokens": 83,
+        "backendDevice": "gpu"
+      },
+      "totalMs": 712
+    }
+  ],
+  "toolCalling": [
+    {
+      "prompt": "How much did I spend on Food in March 2026?",
+      "expectedTool": "sum_spending",
+      "calledTools": [],
+      "arguments": [],
+      "toolErrors": 0,
+      "correctTool": false,
+      "correctArgs": false,
+      "textInsteadOfCall": " To calculate the total amount spent on food in March 2026, you'll need to know the total amount spent on food in March 2025 and the total amount spent in March 2024. Here's a step-by-step guide to he",
+      "ms": 1207
+    },
+    {
+      "prompt": "What are my current account balances?",
+      "expectedTool": "account_balances",
+      "calledTools": [],
+      "arguments": [],
+      "toolErrors": 0,
+      "correctTool": false,
+      "correctArgs": false,
+      "textInsteadOfCall": " I don't have access to your bank account information, so I can't provide you with the current account balances. However, I can tell you that you should check your bank statements or contact your bank",
+      "ms": 1310
+    },
+    {
+      "prompt": "Show my last 5 expense transactions.",
+      "expectedTool": "list_transactions",
+      "calledTools": [],
+      "arguments": [],
+      "toolErrors": 0,
+      "correctTool": false,
+      "correctArgs": false,
+      "textInsteadOfCall": " I'm sorry, but as a text-based AI, I don't have access to personal data or the ability to access your bank account information. I'm designed to provide information and assistance based on publicly av",
+      "ms": 504
+    }
+  ],
+  "toolCallingScore": "0/3",
+  "peakRssMb": 1339
+}

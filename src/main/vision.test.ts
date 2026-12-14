@@ -1,4 +1,5 @@
-import { readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { completion } from '@qvac/sdk'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { devDbBaseDir } from './db-path'
@@ -15,6 +16,8 @@ vi.mock('./model', () => ({
 }))
 
 let handlers: Awaited<ReturnType<typeof captureHandlers>>
+const scratch = (): string => join(devDbBaseDir(), 'tmp')
+const scratchFiles = (): string[] => (existsSync(scratch()) ? readdirSync(scratch()) : [])
 
 describe('vision:parse — receipt parsing with the on-device VLM', () => {
   beforeAll(async () => {
@@ -27,7 +30,9 @@ describe('vision:parse — receipt parsing with the on-device VLM', () => {
       history: { content: string; attachments: { path: string }[] }[]
     }) => {
       attachmentPath = opts.history[0].attachments[0].path
-      expect(readdirSync(devDbBaseDir()).some((f) => f.startsWith('qvac-vision-'))).toBe(true)
+      expect(scratchFiles()).toHaveLength(1)
+      // Only the user can read the temporary image.
+      expect(statSync(attachmentPath).mode & 0o077).toBe(0)
       return {
         tokenStream: (async function* () {
           yield '{"vendor":'
@@ -46,7 +51,7 @@ describe('vision:parse — receipt parsing with the on-device VLM', () => {
     )
 
     expect(result).toMatchObject({ text: '{"vendor":"Luigi"}', stopReason: 'stop' })
-    expect(attachmentPath).toMatch(/qvac-vision-\d+\.jpg$/)
+    expect(attachmentPath).toMatch(/[/\\]tmp[/\\][0-9a-f-]{36}\.jpg$/)
     expect(vi.mocked(completion).mock.calls[0][0].history[0].content).toBe('Read it')
     expect(sent).toEqual([
       ['vision:progress', 100],
@@ -54,7 +59,7 @@ describe('vision:parse — receipt parsing with the on-device VLM', () => {
       ['vision:stream', '"Luigi"}'],
       ['vision:stream', '']
     ])
-    expect(readdirSync(devDbBaseDir()).some((f) => f.startsWith('qvac-vision-'))).toBe(false)
+    expect(scratchFiles()).toEqual([])
   })
 
   it('removes the temp image even when inference fails', async () => {
@@ -64,6 +69,23 @@ describe('vision:parse — receipt parsing with the on-device VLM', () => {
     await expect(
       handlers.get('vision:parse')!(fakeIpcEvent().event, new Uint8Array([1]), 'png')
     ).rejects.toThrow('out of memory')
-    expect(readdirSync(devDbBaseDir()).some((f) => f.startsWith('qvac-vision-'))).toBe(false)
+    expect(scratchFiles()).toEqual([])
+  })
+
+  it('rejects path traversal and non-image extensions, empty and oversized images', async () => {
+    const parse = handlers.get('vision:parse')!
+    vi.mocked(completion).mockClear()
+    for (const ext of ['../../../../tmp/evil', 'png/../../x', 'exe', 'html', '']) {
+      await expect(parse(fakeIpcEvent().event, new Uint8Array([1]), ext)).rejects.toThrow(
+        /Invalid input/
+      )
+    }
+    await expect(parse(fakeIpcEvent().event, new Uint8Array(), 'png')).rejects.toThrow(
+      /Invalid input/
+    )
+    await expect(
+      parse(fakeIpcEvent().event, new Uint8Array(21 * 1024 * 1024), 'png')
+    ).rejects.toThrow(/Invalid input/)
+    expect(completion).not.toHaveBeenCalled()
   })
 })

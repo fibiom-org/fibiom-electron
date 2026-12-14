@@ -8,7 +8,7 @@ import {
   type ModelOption
 } from './model-registry'
 
-const CTX_SIZE = 4096
+import { CTX_SIZE } from './context-budget'
 const ACTIVE_KEY = 'activeModelId'
 
 let modelId: string | null = null
@@ -26,6 +26,9 @@ const activeOption = (): ModelOption => {
 }
 
 export const getActiveModelId = (): string => activeOption().id
+
+/** Whether the active chat model reliably emits tool calls (see model-registry.ts). */
+export const activeModelSupportsTools = (): boolean => activeOption().supportsTools
 
 export interface ModelStatusEntry {
   id: string
@@ -73,7 +76,11 @@ const loadOption = async (
     const id = await loadModel({
       modelSrc: option.model,
       modelType: 'llm',
-      modelConfig: { ctx_size: CTX_SIZE, projectionModelSrc: option.mmproj, tools: true },
+      modelConfig: {
+        ctx_size: CTX_SIZE,
+        projectionModelSrc: option.mmproj,
+        tools: option.supportsTools
+      },
       onProgress: (update) => onProgress(overallPercentage(update))
     })
     modelId = id

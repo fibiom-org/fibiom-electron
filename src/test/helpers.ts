@@ -1,5 +1,6 @@
 import type { ToolCall } from '@qvac/sdk'
 import * as secureStore from '../main/secure-store'
+import { rendererEntryUrl } from '../main/ipc'
 
 export const MASTER_KEY = 'correct horse battery staple'
 
@@ -54,12 +55,22 @@ export const captureHandlers = async (register: () => void): Promise<Map<string,
   return handlers
 }
 
-/** A fake IPC event that records everything sent back to the renderer. */
-export const fakeIpcEvent = () => {
+/**
+ * A fake IPC event that records everything sent back to the renderer. By
+ * default it comes from the app's own top-level renderer document; pass a
+ * different frame to simulate an untrusted sender.
+ */
+export const fakeIpcEvent = (
+  senderFrame: { url: string; parent: unknown } | null = {
+    url: rendererEntryUrl(),
+    parent: null
+  }
+) => {
   const sent: [string, unknown][] = []
   return {
     sent,
     event: {
+      senderFrame,
       sender: { send: (channel: string, payload: unknown) => sent.push([channel, payload]) }
     }
   }

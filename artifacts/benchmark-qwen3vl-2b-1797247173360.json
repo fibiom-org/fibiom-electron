@@ -1,0 +1,73 @@
+{
+  "model": "qwen3vl-2b",
+  "device": {
+    "platform": "darwin",
+    "release": "25.6.0",
+    "arch": "arm64",
+    "cpu": "Apple M5",
+    "cores": 10,
+    "totalRamGb": 32
+  },
+  "ctxSize": 4096,
+  "loadMs": 2254,
+  "generation": [
+    {
+      "wallTtftMs": 109,
+      "sdkStats": {
+        "timeToFirstToken": 83.533,
+        "tokensPerSecond": 88.01618558975538,
+        "cacheTokens": 0,
+        "promptTokens": 33,
+        "generatedTokens": 75,
+        "backendDevice": "gpu"
+      },
+      "totalMs": 1034
+    }
+  ],
+  "toolCalling": [
+    {
+      "prompt": "How much did I spend on Food in March 2026?",
+      "expectedTool": "sum_spending",
+      "calledTools": ["sum_spending"],
+      "arguments": [
+        {
+          "category": "Food",
+          "since": "2026-03-01",
+          "until": "2026-03-31",
+          "type": "expense"
+        }
+      ],
+      "toolErrors": 0,
+      "correctTool": true,
+      "correctArgs": true,
+      "ms": 1216
+    },
+    {
+      "prompt": "What are my current account balances?",
+      "expectedTool": "account_balances",
+      "calledTools": ["account_balances"],
+      "arguments": [{}],
+      "toolErrors": 0,
+      "correctTool": true,
+      "correctArgs": true,
+      "ms": 706
+    },
+    {
+      "prompt": "Show my last 5 expense transactions.",
+      "expectedTool": "list_transactions",
+      "calledTools": ["list_transactions"],
+      "arguments": [
+        {
+          "type": "expense",
+          "limit": 5
+        }
+      ],
+      "toolErrors": 0,
+      "correctTool": true,
+      "correctArgs": true,
+      "ms": 809
+    }
+  ],
+  "toolCallingScore": "3/3",
+  "peakRssMb": 2533
+}

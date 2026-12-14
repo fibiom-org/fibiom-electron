@@ -16,8 +16,11 @@ export const ResetPage = () => {
   const handleReset = async (): Promise<void> => {
     if (!canReset || submitting) return
     setSubmitting(true)
-    await reset()
-    navigate('/auth', { replace: true })
+    try {
+      if (await reset()) navigate('/auth', { replace: true })
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (

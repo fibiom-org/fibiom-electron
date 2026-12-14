@@ -1,10 +1,12 @@
-import { ipcMain } from 'electron'
+import { z } from 'zod'
+import { handle, noArgs } from './ipc'
+import { modelIdSchema } from '../shared/ipc-schemas'
 import { listModels, selectModel } from './model'
 
 export const registerModelHandlers = (): void => {
-  ipcMain.handle('models:list', () => listModels())
+  handle('models:list', noArgs, () => listModels())
 
-  ipcMain.handle('models:select', (event, id: string) =>
+  handle('models:select', z.tuple([modelIdSchema]), (event, id) =>
     selectModel(id, (pct) => event.sender.send('models:progress', pct))
   )
 }

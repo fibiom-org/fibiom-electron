@@ -57,4 +57,13 @@ describe('speech — Whisper STT and Supertonic TTS', () => {
       0, 1000, -32768, 32767
     ])
   })
+
+  it('logs the transcript size, never the transcript itself', async () => {
+    const logs: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((...a) => void logs.push(a.join(' ')))
+    vi.mocked(transcribe).mockResolvedValue('my salary is SECRET-9000' as never)
+    await handlers.get('speech:transcribe')!(fakeIpcEvent().event, new Uint8Array([1, 2]))
+    expect(logs.join('\n')).toMatch(/transcribed 2 bytes → \d+ chars/)
+    expect(logs.join('\n')).not.toContain('SECRET')
+  })
 })

@@ -82,6 +82,13 @@ export interface HydrateResult {
   planTargets: PlanTarget[]
 }
 
+const requireProject = (projectId: string): number => {
+  const id = Number(projectId)
+  const row = secureStore.query('SELECT 1 FROM projects WHERE id = ?', [id])[0]
+  if (!row) throw new Error(`Project ${projectId} not found`)
+  return id
+}
+
 const getUserId = (): number => {
   const row = secureStore.query<{ id: number }>('SELECT id FROM users ORDER BY id LIMIT 1')[0]
   if (!row) throw new Error('No user found')
@@ -248,6 +255,7 @@ export const createProject = (input: CreateProjectInput): Project => {
 }
 
 export const addPayment = (projectId: string, input: PaymentInput): Payment => {
+  requireProject(projectId)
   const id = randomUUID()
   const createdAt = new Date().toISOString()
 
@@ -361,6 +369,7 @@ export const deletePayment = (paymentId: string, input: DeletePaymentInput): Pay
 }
 
 export const addEmployee = (projectId: string, input: EmployeeInput): Employee => {
+  requireProject(projectId)
   const id = randomUUID()
   const createdAt = new Date().toISOString()
 
@@ -449,7 +458,16 @@ export const savePlanTargets = (
   projectId: string,
   period: PlanPeriod,
   inputs: PlanTargetInput[]
+): PlanTarget[] =>
+  // Delete + re-insert must be atomic, or a failure would lose the period's targets.
+  secureStore.transaction(() => savePlanTargetsTx(projectId, period, inputs))
+
+const savePlanTargetsTx = (
+  projectId: string,
+  period: PlanPeriod,
+  inputs: PlanTargetInput[]
 ): PlanTarget[] => {
+  requireProject(projectId)
   const normalized = normalizePlanPeriod(period)
   const key = planPeriodStorageKey(normalized)
   const timestamp = new Date().toISOString()

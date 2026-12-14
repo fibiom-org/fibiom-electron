@@ -97,14 +97,28 @@ describe('financial tools (LLM function calling)', () => {
     expect((await run(call('list_transactions', { limit: 'lots' }))).split('\n')).toHaveLength(4)
   })
 
-  it('sum_spending totals expenses by default and income on request', async () => {
-    expect(await run(call('sum_spending'))).toBe('Total expense: 107.50 EUR across 3 transactions.')
+  it('sum_spending totals expenses by default and income on request (structured JSON)', async () => {
+    expect(JSON.parse(await run(call('sum_spending')))).toEqual({
+      status: 'success',
+      type: 'expense',
+      category: null,
+      period: { since: null, until: null },
+      totals: [{ currency: 'EUR', amount: 107.5, transactionCount: 3 }],
+      transactionCount: 3
+    })
     expect(
-      await run(
-        call('sum_spending', { category: 'Coffee', since: '2026-01-01', until: '2026-01-31' })
+      JSON.parse(
+        await run(
+          call('sum_spending', { category: 'Coffee', since: '2026-01-01', until: '2026-01-31' })
+        )
       )
-    ).toBe('Total expense on Coffee (2026-01-01 to 2026-01-31): 4.50 EUR across 1 transactions.')
-    expect(await run(call('sum_spending', { type: 'income' }))).toContain('2000.00 EUR')
+    ).toMatchObject({
+      category: { name: 'Coffee', subcategoriesIncluded: 0 },
+      totals: [{ currency: 'EUR', amount: 4.5, transactionCount: 1 }]
+    })
+    expect(JSON.parse(await run(call('sum_spending', { type: 'income' }))).totals).toEqual([
+      { currency: 'EUR', amount: 2000, transactionCount: 1 }
+    ])
   })
 
   it('account_balances applies transactions and totals only base-currency accounts', async () => {
@@ -143,8 +157,12 @@ describe('financial tools (LLM function calling)', () => {
   })
 
   it('keeps SQL parameterised (no injection through arguments)', async () => {
-    const out = await run(call('list_transactions', { category: "x' OR '1'='1" }))
-    expect(out).toBe('No matching transactions.')
+    const out = JSON.parse(await run(call('list_transactions', { category: "x' OR '1'='1" })))
+    expect(out).toMatchObject({ status: 'error', code: 'CATEGORY_NOT_FOUND' })
+    const sum = JSON.parse(
+      await run(call('sum_spending', { since: "2026-01-01' OR '1'='1", category: 'Coffee' }))
+    )
+    expect(sum).toMatchObject({ status: 'error', code: 'INVALID_DATE' })
   })
 
   it('scopes every query to its own project', async () => {

@@ -10,7 +10,7 @@ import { MASTER_KEY, freshStore } from '../test/helpers'
 const dbFile = devDbFilePath()
 const metaFile = devDbMetaFilePath()
 
-describe('secure-store (SQLCipher + Argon2id)', () => {
+describe('secure-store (ChaCha20-Poly1305 via SQLite3MC + Argon2id)', () => {
   beforeEach(() => secureStore.reset())
 
   it('works only inside a temp directory, never the real dev db/', () => {
@@ -30,7 +30,17 @@ describe('secure-store (SQLCipher + Argon2id)', () => {
     expect(existsSync(dbFile)).toBe(true)
 
     const meta = JSON.parse(readFileSync(metaFile, 'utf8'))
-    expect(meta.kdf).toBe('argon2id')
+    expect(meta.formatVersion).toBe(2)
+    expect(meta.kdf).toEqual({
+      algorithm: 'argon2id',
+      version: 0x13,
+      memoryCost: 19456,
+      timeCost: 2,
+      parallelism: 1,
+      hashLength: 32
+    })
+    expect(meta.cipher).toBe('chacha20')
+    expect(meta.keyCheck).toMatch(/^[0-9a-f]{64}$/)
     expect(meta.salt).toMatch(/^[0-9a-f]{32}$/)
     // The salt file must never contain the key itself.
     expect(JSON.stringify(meta)).not.toContain(MASTER_KEY)
@@ -70,7 +80,7 @@ describe('secure-store (SQLCipher + Argon2id)', () => {
     secureStore.lock()
     expect(secureStore.status().unlocked).toBe(false)
 
-    await expect(secureStore.unlock(MASTER_KEY)).resolves.toBe(true)
+    await expect(secureStore.unlock(MASTER_KEY)).resolves.toEqual({ success: true })
     expect(secureStore.query('SELECT value FROM settings WHERE key = ?', ['k'])).toEqual([
       { value: 'v' }
     ])
@@ -80,13 +90,19 @@ describe('secure-store (SQLCipher + Argon2id)', () => {
     await secureStore.setup(MASTER_KEY)
     secureStore.lock()
 
-    await expect(secureStore.unlock('wrong key')).resolves.toBe(false)
-    await expect(secureStore.unlock('')).resolves.toBe(false)
+    await expect(secureStore.unlock('wrong key')).resolves.toEqual({
+      success: false,
+      reason: 'INVALID_KEY'
+    })
+    await expect(secureStore.unlock('')).resolves.toEqual({ success: false, reason: 'INVALID_KEY' })
     expect(secureStore.status().unlocked).toBe(false)
   })
 
-  it('throws on unlock when nothing was set up', async () => {
-    await expect(secureStore.unlock(MASTER_KEY)).rejects.toThrow(/No database/)
+  it('reports NOT_INITIALIZED on unlock when nothing was set up', async () => {
+    await expect(secureStore.unlock(MASTER_KEY)).resolves.toEqual({
+      success: false,
+      reason: 'NOT_INITIALIZED'
+    })
   })
 
   it('blocks every query while locked', async () => {
@@ -116,13 +132,12 @@ describe('secure-store (SQLCipher + Argon2id)', () => {
     expect(first).not.toBe(second)
   })
 
-  it('stores the master key only as an Argon2id hash', async () => {
+  it('stores no master-key hash in the database (the key is proven by decryption)', async () => {
     await freshStore()
-    const [user] = secureStore.query<{ master_password_hash: string }>(
+    const users = secureStore.query<{ master_password_hash: string }>(
       'SELECT master_password_hash FROM users'
     )
-    expect(user.master_password_hash).toMatch(/^\$argon2id\$/)
-    expect(user.master_password_hash).not.toContain(MASTER_KEY)
+    expect(users).toEqual([{ master_password_hash: '' }])
   })
 
   it('transaction() rolls back on error', async () => {

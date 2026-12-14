@@ -51,7 +51,9 @@ module.exports = {
     new VitePlugin({
       build: [
         { entry: 'src/main/index.ts', config: 'vite.main.config.ts', target: 'main' },
-        { entry: 'src/preload/index.ts', config: 'vite.preload.config.ts', target: 'preload' }
+        { entry: 'src/preload/index.ts', config: 'vite.preload.config.ts', target: 'preload' },
+        // Low-privilege utility process that parses untrusted PDFs.
+        { entry: 'src/main/pdf-worker.ts', config: 'vite.pdf-worker.config.ts', target: 'main' }
       ],
       renderer: [{ name: 'main_window', config: 'vite.renderer.config.ts' }]
     }),

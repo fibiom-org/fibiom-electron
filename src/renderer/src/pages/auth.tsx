@@ -5,6 +5,22 @@ import { Button } from "@renderer/components/ui/Button";
 import { Input } from "@renderer/components/ui/Input";
 import { ModelStatus } from "@renderer/components/ui/ModelStatus";
 
+// Enough to act on, without internal details. A wrong key is never reported for
+// a damaged file (and vice versa) — see secure-store.ts unlock().
+const UNLOCK_MESSAGES: Record<UnlockFailureReason, string> = {
+  INVALID_KEY: "Incorrect master key",
+  INVALID_KEY_OR_CORRUPTED:
+    "Could not open the database: the master key is wrong or the database file is damaged.",
+  DATABASE_CORRUPTED:
+    "The database file is damaged. Your master key is correct — restore the file from a backup.",
+  DATABASE_MISSING: "The database file is missing. Restore it from a backup or reset the app.",
+  NOT_INITIALIZED: "No database has been set up yet.",
+  METADATA_CORRUPTED:
+    "The key file (auth.json) is missing or damaged. Restore it from a backup; without it the database cannot be opened.",
+  IO_ERROR: "The database file could not be read. Check disk space and file permissions.",
+  INTERNAL_ERROR: "Unexpected error while opening the database. See the application log.",
+};
+
 export const AuthPage = () => {
   const navigate = useNavigate();
 
@@ -34,9 +50,9 @@ export const AuthPage = () => {
         await setup(masterKey);
         navigate("/", { replace: true });
       } else {
-        const ok = await unlock(masterKey);
-        if (ok) navigate("/", { replace: true });
-        else setError("Incorrect master key");
+        const result = await unlock(masterKey);
+        if (result.success) navigate("/", { replace: true });
+        else setError(UNLOCK_MESSAGES[result.reason]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
